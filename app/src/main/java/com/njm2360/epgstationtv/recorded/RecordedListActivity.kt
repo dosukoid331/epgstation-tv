@@ -662,7 +662,7 @@ class RecordedListActivity : AppCompatActivity() {
         }
     }
 
-    private fun channelText(r: Recorded) = "$BROADCAST_LABEL ${channels[r.channelId]?.number.orEmpty()}"
+    private fun channelText(r: Recorded) = "${channels[r.channelId]?.broadcast?.label ?: "地上D"} ${channels[r.channelId]?.number.orEmpty()}"
 
     companion object {
         private const val TAG = "RecordedList"

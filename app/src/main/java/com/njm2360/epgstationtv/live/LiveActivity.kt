@@ -179,11 +179,16 @@ class LiveActivity : PlayerActivity() {
     /** 一覧と上下キーで選べる放送局か。サブチャンネルは番組を放送している間だけ選べる */
     private fun Column.isSelectable(now: Long) = isMain || programAt(now) != null
 
-    /** 前後の放送局。放送局は環状に並ぶ */
+    /** 視聴中の放送波。番組情報に無い放送局では地上波 */
+    private fun currentBroadcast() = columns.firstOrNull { it.channelId == channelId }?.broadcast ?: Broadcast.GR
+
+    /** 前後の放送局。同じ放送波の中で環状に並ぶ */
     private fun selectNext(delta: Int) {
         val now = System.currentTimeMillis()
-        val index = columns.indexOfFirst { it.channelId == channelId }
-        val next = (1..columns.size).map { columns[Math.floorMod(index + it * delta, columns.size)] }.firstOrNull { it.isSelectable(now) } ?: return
+        val stations = columns.filter { it.broadcast == currentBroadcast() }
+        if (stations.isEmpty()) return
+        val index = stations.indexOfFirst { it.channelId == channelId }
+        val next = (1..stations.size).map { stations[Math.floorMod(index + it * delta, stations.size)] }.firstOrNull { it.isSelectable(now) } ?: return
         // 続けて押した場合に、通り過ぎる放送局へ接続しない
         select(next.channelId, SELECT_DELAY_MS)
     }
@@ -191,9 +196,12 @@ class LiveActivity : PlayerActivity() {
     override fun submenuItems() = bmlItems() + listOf(
         "番組内容" to detailAction(),
         recordItem()
-    ) + super.submenuItems() + listOf(
+    ) + super.submenuItems() + Broadcast.entries.map { b ->
+        "${b.title}選局" to if (columns.any { it.broadcast == b }) ({ showStations("${b.title}選局") { it.broadcast == b } }) else null
+    } + listOf(
         "3桁入力選局" to if (columns.isEmpty()) null else ::showNumberInput,
-        "サブチャンネル選局" to columns.firstOrNull { it.channelId == channelId }?.let { { showSubchannels(it.networkId) } }
+        // サブチャンネルの束ねは地上波だけ
+        "サブチャンネル選局" to columns.firstOrNull { it.channelId == channelId && it.broadcast == Broadcast.GR }?.let { { showSubchannels(it.networkId) } }
     )
 
     /** 視聴中の局のチャンネルの一覧。サブチャンネルが番組を放送していない場合も、1項目の一覧を出す */
@@ -201,7 +209,10 @@ class LiveActivity : PlayerActivity() {
 
     /** 番組を放送していないサブチャンネルも選べる */
     private fun showNumberInput() = showInput("3桁入力選局", "", InputType.TYPE_CLASS_NUMBER) { number ->
-        val column = columns.firstOrNull { it.number == number.trim().padStart(3, '0') }
+        val input = number.trim().padStart(3, '0')
+        // 3桁番号は放送波をまたいで重なるので、視聴中の放送波を優先する
+        val column = columns.firstOrNull { it.broadcast == currentBroadcast() && it.number == input }
+            ?: columns.filter { it.number == input }.singleOrNull()
         if (column == null) toast("放送局がありません") else select(column.channelId)
     }
 
@@ -342,16 +353,26 @@ class LiveActivity : PlayerActivity() {
     private fun loadSchedule() = scheduleWorker.execute {
         try {
             val now = System.currentTimeMillis()
-            val newColumns = Api.schedules(now, now + SCHEDULE_SPAN_MS, all = true)
+            // 放送波の切り替えに備えて全放送波分を持つ。1つの放送波が取れなくても残りで選局できるようにする
+            val newColumns = Broadcast.entries.flatMap { b ->
+                try {
+                    Api.schedules(now, now + SCHEDULE_SPAN_MS, all = true, broadcast = b)
+                } catch (e: Exception) {
+                    if (Thread.currentThread().isInterrupted) throw e
+                    scheduleWorker.logWarning("schedule $b", e)
+                    emptyList()
+                }
+            }
             val newReserves = Api.reserves()
             val newRules = Api.rules()
             scheduleWorker.post {
                 columns = newColumns
                 reserveControl.set(newReserves, newRules)
-                if (channelId == 0L && isStarted) columns.firstOrNull { it.isMain }?.let { select(it.channelId) }
+                if (channelId == 0L && isStarted) columns.firstOrNull { it.broadcast == Broadcast.GR && it.isMain }?.let { select(it.channelId) }
             }
             if (logos.isEmpty()) {
-                val newLogos = Api.logos(newColumns)
+                // CSは局数が多くロゴ取得が重いので、地上波とBSだけ取る
+                val newLogos = Api.logos(newColumns.filter { it.broadcast != Broadcast.CS })
                 scheduleWorker.post { logos = newLogos }
             }
         } catch (e: Exception) {
@@ -360,8 +381,8 @@ class LiveActivity : PlayerActivity() {
         }
     }
 
-    /** 放送中の番組の一覧。録画中の放送局は、チューナーの空きが無くても選局できる */
-    private fun showPrograms() = showStations("放送中の番組") { true }
+    /** 放送中の番組の一覧。視聴中の放送波だけ並べる。録画中の放送局は、チューナーの空きが無くても選局できる */
+    private fun showPrograms() = showStations("${currentBroadcast().title}の放送中の番組") { it.broadcast == currentBroadcast() }
 
     private fun showStations(title: String, filter: (Column) -> Boolean) {
         val now = System.currentTimeMillis()
@@ -437,8 +458,8 @@ class LiveActivity : PlayerActivity() {
             lines += TextUtils.concat("${formatTime(r.startAt)} $station ", programName(r.name))
         }
         // EPGStationのAPIではチューナーの空きが分からない。視聴中の局を録画する場合だけ、チューナーを共用するので放送局が切り替わらない
-        val networkId = columns.firstOrNull { it.channelId == channelId }?.networkId
-        val shared = columns.filter { it.networkId == networkId }.map { it.channelId }
+        val current = columns.firstOrNull { it.channelId == channelId }
+        val shared = columns.filter { it.broadcast == current?.broadcast && it.networkId == current?.networkId }.map { it.channelId }
         if (reserveControl.reserves.none { it.channelId in shared && it.isRecordingAt(starting.first().startAt) }) {
             lines += "チューナーが足りない場合は録画する放送局に切り替わります"
         }
@@ -494,10 +515,10 @@ class LiveActivity : PlayerActivity() {
         val column = columns.firstOrNull { it.channelId == channelId }
         val program = column?.programAt(now)
         logoView.setImageBitmap(logos[channelId])
-        // 3桁番号の上2桁がリモコンの数字ボタンの番号
-        keyText.text = column?.number?.dropLast(1)?.trimStart('0')
+        // 地上波は3桁番号の上2桁がリモコンの数字ボタンの番号。BS/CSは放送波を出す
+        keyText.text = column?.let { if (it.broadcast == Broadcast.GR) it.number.dropLast(1).trimStart('0') else it.broadcast.label }
         keyText.visibility = if (column == null) View.INVISIBLE else View.VISIBLE
-        channelText.text = column?.let { "$BROADCAST_LABEL ${it.number}" }
+        channelText.text = column?.let { "${it.broadcast.label} ${it.number}" }
         titleText.text = program?.let { programName(it.name) }
         periodText.text = program?.let { "${formatTime(it.startAt)}～${formatTime(it.endAt)}" }
         recordingMark.visibility = if (recordingReserve(now) != null) View.VISIBLE else View.GONE

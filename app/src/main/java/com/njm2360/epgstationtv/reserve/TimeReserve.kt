@@ -13,7 +13,7 @@ fun timeSlot(r: Reserve, rule: Rule?) = TimeSlot(r.channelId, r.startAt, r.endAt
 /** 時間指定予約の画面を開く。[r]と[rule]は修正する予約で、新しい予約ではどちらもnull。[onApply]は登録する時に呼ぶ */
 fun Context.showTimeReserve(initial: TimeSlot, r: Reserve?, rule: Rule?, worker: Worker, run: (() -> Unit) -> Unit, onApply: () -> Unit = {}) = worker.execute {
     try {
-        val channels = Api.channels().filterValues { it.isTv }.toList().sortedBy { it.second.number }
+        val channels = Api.channels().filterValues { it.isTv }.toList().sortedWith(compareBy({ it.second.broadcast.ordinal }, { it.second.number.toIntOrNull() ?: Int.MAX_VALUE }, { it.second.number }))
         worker.post {
             showTimeSettings(initial, channels, if (r == null) "予約を登録する" else "修正を反映する") { slot, channelName ->
                 onApply()
@@ -59,7 +59,7 @@ private fun Context.showTimeSettings(initial: TimeSlot, channels: List<Pair<Long
         // 毎週予約の日は曜日で決まる
         SettingRow("録画日", { if (slot.week == 0) TextUtils.concat("◀　", formatDateColored(slot.startAt, "M月d日(E)"), "　▶") else "ー　ー" }, side = ::moveDay),
         SettingRow("毎週予約設定", { weekLabel(slot.week, sameDay()) }),
-        SettingRow("放送種別／チャンネル", { "◀　$BROADCAST_LABEL ${channel()?.let { "${it.number} ${it.name}" }.orEmpty()}　▶" }, side = ::moveChannel),
+        SettingRow("放送種別／チャンネル", { "◀　${channel()?.broadcast?.label ?: "地上D"} ${channel()?.let { "${it.number} ${it.name}" }.orEmpty()}　▶" }, side = ::moveChannel),
         SettingRow(
             "開始時刻",
             { "◀　${formatTime(slot.startAt)}　▶" },
@@ -146,7 +146,8 @@ private fun replaceReserve(r: Reserve, add: () -> Unit) {
 /** 予約一覧に出す名前。開始時刻に放送する番組の名前で、番組情報が無い場合は放送局と日時 */
 private fun slotName(slot: TimeSlot, channelName: String): String {
     val startAt = if (slot.week == 0) slot.startAt else (0 until 7).map { slot.startAt + it * DAY }.first { dayBit(it) and slot.week != 0 }
-    val program = Api.schedules(startAt, startAt + MINUTE, all = true).firstOrNull { it.channelId == slot.channelId }?.programAt(startAt)?.name
+    val broadcast = Api.channels()[slot.channelId]?.broadcast ?: Broadcast.GR
+    val program = Api.schedules(startAt, startAt + MINUTE, all = true, broadcast = broadcast).firstOrNull { it.channelId == slot.channelId }?.programAt(startAt)?.name
     return when {
         slot.week == 0 -> program ?: "$channelName ${formatReservePeriod(slot.startAt, slot.endAt)}"
 

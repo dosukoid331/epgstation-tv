@@ -37,11 +37,22 @@ class Program(
     val audioComponentType: Int?
 )
 
-/** [number]は3桁のチャンネル番号。[isTv]はワンセグやデータ放送でないテレビサービス */
-class Channel(val name: String, val number: String, val isTv: Boolean)
+/** 放送波。[label]はチャンネル番号の前に出す表示 */
+enum class Broadcast(val label: String, val title: String) {
+    GR("地上D", "地上デジタル"),
+    BS("BS", "BS"),
+    CS("CS", "CS");
 
-/** 番組表の1列。[networkId]は同じ局のサービスで共通。[programs]は開始時刻順。[isMain]は局を代表するサービス（ネットワーク内でserviceIdが最小のテレビサービス） */
-data class Column(val channelId: Long, val networkId: Int, val name: String, val number: String, val isMain: Boolean, val programs: List<Program>) {
+    companion object {
+        fun of(channelType: String?) = entries.firstOrNull { it.name == channelType } ?: GR
+    }
+}
+
+/** [number]は3桁のチャンネル番号。[isTv]はワンセグやデータ放送でないテレビサービス */
+class Channel(val name: String, val number: String, val isTv: Boolean, val broadcast: Broadcast = Broadcast.GR)
+
+/** 番組表の1列。[networkId]は同じ局のサービスで共通。[programs]は開始時刻順。[isMain]は局を代表するサービス（地上波ではネットワーク内でserviceIdが最小のテレビサービス、BS/CSでは全サービス） */
+data class Column(val channelId: Long, val networkId: Int, val name: String, val number: String, val isMain: Boolean, val programs: List<Program>, val broadcast: Broadcast = Broadcast.GR) {
     fun programAt(time: Long) = programs.firstOrNull { time in it.startAt until it.endAt }
 }
 
