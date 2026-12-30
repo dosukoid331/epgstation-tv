@@ -335,6 +335,11 @@ class LiveActivity : PlayerActivity() {
         KeyEvent.KEYCODE_DPAD_RIGHT -> BmlView.KEY_RIGHT
         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> BmlView.KEY_ENTER
         KeyEvent.KEYCODE_BACK -> BmlView.KEY_BACK
+        KeyEvent.KEYCODE_PROG_BLUE -> BmlView.KEY_BLUE
+        KeyEvent.KEYCODE_PROG_RED -> BmlView.KEY_RED
+        KeyEvent.KEYCODE_PROG_GREEN -> BmlView.KEY_GREEN
+        KeyEvent.KEYCODE_PROG_YELLOW -> BmlView.KEY_YELLOW
+        in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> BmlView.KEY_DIGIT_0 + (keyCode - KeyEvent.KEYCODE_0)
         else -> null
     }
 
@@ -383,12 +388,19 @@ class LiveActivity : PlayerActivity() {
     }
 
     /** [broadcast]で最後に見ていた局を選ぶ。選べない場合は最初の局 */
-    private fun selectBroadcast(broadcast: Broadcast) {
+    private fun selectBroadcast(broadcast: Broadcast, delayMs: Long = 0) {
         if (broadcast == currentBroadcast()) return
         val now = System.currentTimeMillis()
         val last = store.lastChannel(broadcast)
         val column = columns.firstOrNull { it.channelId == last && it.isSelectable(now) } ?: columns.firstOrNull { it.broadcast == broadcast && it.isMain }
-        column?.let { select(it.channelId) }
+        column?.let { select(it.channelId, delayMs) }
+    }
+
+    /** 地上波のリモコンの数字ボタンの番号（1～12）の局を選ぶ。3桁番号の上2桁がボタンの番号 */
+    private fun selectRemoteKey(key: Int) {
+        if (currentBroadcast() != Broadcast.GR) return
+        columns.firstOrNull { it.broadcast == Broadcast.GR && it.isMain && it.number.dropLast(1).toInt() == key }
+            ?.takeIf { it.channelId != channelId }?.let { select(it.channelId) }
     }
 
     /** [broadcast]の放送中の番組の一覧。左右キーで放送波を替える。録画中の放送局は、チューナーの空きが無くても選局できる */
@@ -562,11 +574,21 @@ class LiveActivity : PlayerActivity() {
 
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> selectNext(-1)
 
+            // 続けて押した場合に、通り過ぎる放送波の局へ接続しない
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (event.repeatCount == 0) {
-                selectBroadcast(nextBroadcast(currentBroadcast(), if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1))
+                selectBroadcast(nextBroadcast(currentBroadcast(), if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1), SELECT_DELAY_MS)
             }
 
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> toggleTimeBar()
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_INFO -> toggleTimeBar()
+
+            // テレビのリモコンの数字ボタン。0は10のボタンとして扱う
+            in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> selectRemoteKey(event.keyCode - KeyEvent.KEYCODE_0)
+
+            KeyEvent.KEYCODE_0 -> selectRemoteKey(10)
+
+            KeyEvent.KEYCODE_11 -> selectRemoteKey(11)
+
+            KeyEvent.KEYCODE_12 -> selectRemoteKey(12)
 
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (columns.isNotEmpty()) {
                 playKeySound(event.keyCode)
