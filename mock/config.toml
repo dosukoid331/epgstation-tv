@@ -1,0 +1,38 @@
+host = "0.0.0.0"
+port = 8890
+
+# データの時刻（番組、録画、予約）に足す日数。
+# "auto"は、現在時刻がdata/api/schedules.jsonの番組の範囲外の場合だけ、データの初日が今日になる日数を足す。
+shift_days = "auto"
+
+# 下の対応付けが無い録画と放送局に流す、data/tsのTS。放送波ごとに指定する
+[default_ts]
+GR = "gr.ts"
+CS = "cs.ts"
+other = "bs.ts"
+
+# 録画ID → TS。番組の属性（[二]二か国語、[SS]サラウンド、[字]字幕）に合うTSを選ぶ
+[recorded_ts]
+100044 = "bs.ts"
+100045 = "cs.ts"
+100046 = "subtitle.ts"
+100047 = "surround.ts"
+100048 = "dual-audio.ts"
+100049 = "boundary.ts"
+100017 = "subtitle.ts"
+100018 = "subtitle.ts"
+100019 = "subtitle.ts"
+100020 = "subtitle.ts"
+100021 = "subtitle.ts"
+100022 = "subtitle.ts"
+100026 = "subtitle.ts"
+100027 = "subtitle.ts"
+100032 = "dual-audio.ts"
+100033 = "dual-audio.ts"
+
+# 放送局ID → TS
+[live_ts]
+400231 = "subtitle.ts"
+400193 = "surround.ts"
+400192 = "boundary.ts"
+700312 = "dual-audio.ts"
