@@ -498,13 +498,17 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         val p = programs.getOrNull(cursorIndex) ?: return
         val boundary = cellBottom(programs, nextCell(hidden, cursorIndex))
         val x = scaleWidth + cursorSlot * columnWidth
-        val top = (hiddenLineTop(timeY(boundary, slotTop(cursorSlot))) - lineHeight).coerceIn(headerHeight, height - lineHeight)
+        val above = hiddenLineTop(timeY(boundary, slotTop(cursorSlot))) - lineHeight
+        val top = above.coerceIn(headerHeight, height - lineHeight)
         val cut = lineHeight / 2
+        // 切り欠きは境界と反対の側に置く。境界の上に収まらない帯は境界の下に置くので、切り欠きを下にする
+        val cutTop = if (above < headerHeight) top + lineHeight else top
+        val flatTop = if (above < headerHeight) top else top + lineHeight
         stripPath.reset()
-        stripPath.moveTo(x + 1 + cut, top)
-        stripPath.lineTo(x + columnWidth, top)
-        stripPath.lineTo(x + columnWidth, top + lineHeight)
-        stripPath.lineTo(x + 1, top + lineHeight)
+        stripPath.moveTo(x + 1 + cut, cutTop)
+        stripPath.lineTo(x + columnWidth, cutTop)
+        stripPath.lineTo(x + columnWidth, flatTop)
+        stripPath.lineTo(x + 1, flatTop)
         stripPath.close()
         fill.color = CURSOR_COLOR
         canvas.drawPath(stripPath, fill)
