@@ -32,7 +32,10 @@ class HomeActivity : AppCompatActivity() {
         "録画一覧" to { startActivity(Intent(this, RecordedListActivity::class.java)) },
         "予約一覧" to { startActivity(Intent(this, ReserveListActivity::class.java)) }
     )
-    private var cursor = 2
+    private val store by lazy { ViewingStore(this) }
+
+    /** 最後にカーソルを置いた項目から始める */
+    private var cursor = 0
     private val tiles = mutableListOf<TextView>()
 
     /** Fire TV以外で、メニューキーの代わりに出す。項目から下キーで移り、上キーで元の項目に戻る */
@@ -41,13 +44,13 @@ class HomeActivity : AppCompatActivity() {
     private val worker = Worker(this, TAG)
     private val repeatThrottle = KeyRepeatThrottle()
     private var waitingRelease: Release? = null
-    private val store by lazy { ViewingStore(this) }
 
     /** 直前に押したキー。[NVRAM_COMMAND]と比べる */
     private val typed = ArrayDeque<Int>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        cursor = store.homeCursor().coerceIn(items.indices)
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER }
         items.forEach { (name, _) ->
             val tile = label(30f).apply {
@@ -162,6 +165,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun render() {
+        store.saveHomeCursor(cursor)
         tiles.forEachIndexed { i, tile ->
             tile.background = rounded(if (i == cursor && !onSettings) CURSOR_COLOR else ROW_COLOR, 6, ROW_LINE_COLOR)
         }

@@ -38,6 +38,11 @@ class ViewingStore(context: Context) {
 
     fun saveLastChannel(broadcast: Broadcast, channelId: Long) = prefs.edit().putLong("last_channel_${broadcast.name}", channelId).apply()
 
+    /** ホームのカーソル。最初は録画一覧 */
+    fun homeCursor() = prefs.getInt("home_cursor", 2)
+
+    fun saveHomeCursor(index: Int) = prefs.edit().putInt("home_cursor", index).apply()
+
     fun captionsOn() = prefs.getBoolean("captions", false)
 
     fun saveCaptionsOn(on: Boolean) = prefs.edit().putBoolean("captions", on).apply()
