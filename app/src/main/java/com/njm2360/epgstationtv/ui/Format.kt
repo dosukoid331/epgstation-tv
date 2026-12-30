@@ -9,9 +9,6 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** 放送種別。チャンネル番号の前に出す */
-const val BROADCAST_LABEL = "地上D"
-
 private const val SATURDAY_COLOR = 0xFF1E5BC6.toInt()
 private const val SUNDAY_COLOR = 0xFFD0281E.toInt()
 

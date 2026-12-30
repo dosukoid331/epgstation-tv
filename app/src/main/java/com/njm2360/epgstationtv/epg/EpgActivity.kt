@@ -39,6 +39,9 @@ class EpgActivity : AppCompatActivity() {
     /** 表示対象。trueは「すべて」で、同じ局のサブチャンネルも並べる */
     private val showAll get() = prefs.getBoolean(KEY_ALL, false)
 
+    /** 表示する放送波 */
+    private val broadcast get() = Broadcast.of(prefs.getString(KEY_BROADCAST, null))
+
     private var columns = emptyList<Column>()
     private var rangeStart = 0L
     private var rangeEnd = 0L
@@ -116,13 +119,14 @@ class EpgActivity : AppCompatActivity() {
         worker.execute {
             try {
                 // EPGStationは番組情報を持つ範囲だけを返す
-                val newColumns = Api.schedules(start, start + 9 * DAY, showAll)
+                val newColumns = Api.schedules(start, start + 9 * DAY, showAll, broadcast)
                 if (newColumns.isEmpty()) throw IOException("no channels")
                 val newReserves = Api.reserves()
                 val newRules = Api.rules()
                 val available = Api.storageAvailableOrNull()
                 worker.post {
                     remainingText.showRemaining(available)
+                    grid.channel = null
                     columns = newColumns
                     rangeStart = start
                     rangeEnd = newColumns.maxOf { it.programs.lastOrNull()?.endAt ?: start }
@@ -316,6 +320,7 @@ class EpgActivity : AppCompatActivity() {
                     "翌日" to { moveView(grid.viewTop + DAY) },
                     "日付選択" to { showDates() },
                     "チャンネル別表示" to { showChannel() },
+                    "放送種別" to { showBroadcasts() },
                     "表示対象" to { showContents() },
                     "表示チャンネル数" to { showChannelCounts() }
                 )
@@ -363,6 +368,22 @@ class EpgActivity : AppCompatActivity() {
         grid.cursorSlot = slot
         grid.mode = mode
         moveView(grid.viewTop)
+    }
+
+    private fun showBroadcasts() {
+        showMenu(
+            "放送種別",
+            Broadcast.entries.map { b ->
+                "${b.title}番組表" to {
+                    if (b != broadcast) {
+                        prefs.edit().putString(KEY_BROADCAST, b.name).apply()
+                        showTitle()
+                        loadSchedule()
+                    }
+                }
+            },
+            focus = Broadcast.entries.indexOf(broadcast)
+        )
     }
 
     private fun showContents() {
@@ -489,7 +510,7 @@ class EpgActivity : AppCompatActivity() {
     private fun showTitle() {
         val column = grid.channel?.let { columns[it] }
         titleText.text = if (column == null) {
-            "地上デジタル番組表"
+            "${broadcast.title}番組表"
         } else {
             SpannableStringBuilder("チャンネル別表示　").apply {
                 grid.logos[column.channelId]?.let { logo ->
@@ -498,7 +519,7 @@ class EpgActivity : AppCompatActivity() {
                     append(" ", ImageSpan(drawable), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     append(" ")
                 }
-                append("${column.number} ${column.name}")
+                append("${column.broadcast.label} ${column.number} ${column.name}")
             }
         }
     }
@@ -551,6 +572,7 @@ class EpgActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "Epg"
         private const val KEY_ALL = "show_all"
+        private const val KEY_BROADCAST = "broadcast"
         private const val KEY_CHANNELS = "channels"
 
         /** 1局表示の表示日数 */
