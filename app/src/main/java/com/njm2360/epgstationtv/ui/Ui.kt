@@ -187,8 +187,12 @@ fun ScrollView.scrollByKey(keyCode: Int, dy: Int) {
     smoothScrollBy(0, dy)
 }
 
-/** 上下キーでのスクロールとフォーカス移動で操作音を鳴らす。標準のScrollViewは、内容が高さに収まらない場合にScrollView自体がフォーカスを動かすので音が鳴らない */
-class SoundScrollView(context: Context) : ScrollView(context) {
+/** 上下キーでのスクロールとフォーカス移動で操作音を鳴らす。標準のScrollViewは、内容が高さに収まらない場合にScrollView自体がフォーカスを動かすので音が鳴らない。[maxHeight]は0より大きい場合の高さの上限（px） */
+class SoundScrollView(context: Context, private val maxHeight: Int = 0) : ScrollView(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, if (maxHeight > 0) MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST) else heightMeasureSpec)
+    }
+
     override fun arrowScroll(direction: Int) = super.arrowScroll(direction).also { moved ->
         if (moved) playSoundEffect(SoundEffectConstants.getContantForFocusDirection(direction))
     }

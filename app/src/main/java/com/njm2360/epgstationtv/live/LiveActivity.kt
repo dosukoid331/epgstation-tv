@@ -135,7 +135,7 @@ class LiveActivity : PlayerActivity() {
         Log.i(TAG, "select channel=$id")
         channelId = id
         store.saveLastChannel(id)
-        columns.firstOrNull { it.channelId == id }?.let { store.saveLastChannel(it.broadcast, id) }
+        saveBroadcastChannel()
         playing = false
         failure = null
         closeBml()
@@ -356,7 +356,8 @@ class LiveActivity : PlayerActivity() {
             scheduleWorker.post {
                 columns = newColumns
                 reserveControl.set(newReserves, newRules)
-                if (channelId == 0L && isStarted) columns.firstOrNull { it.broadcast == Broadcast.GR && it.isMain }?.let { select(it.channelId) }
+                saveBroadcastChannel()
+                if (channelId == 0L && isStarted) columns.firstOrNull { it.isMain }?.let { select(it.channelId) }
             }
             if (logos.isEmpty()) {
                 // CSは局数が多くロゴ取得が重いので、地上波とBSだけ取る
@@ -369,9 +370,15 @@ class LiveActivity : PlayerActivity() {
         }
     }
 
+    /** 視聴中の放送局を、その放送波で最後に見ていた局として保存する。番組情報の取得前に選んだ局は、取得した後に保存する */
+    private fun saveBroadcastChannel() {
+        columns.firstOrNull { it.channelId == channelId }?.let { store.saveLastChannel(it.broadcast, channelId) }
+    }
+
     /** 番組情報のある放送波で、[broadcast]から[delta]だけ前後の放送波。放送波は環状に並ぶ */
     private fun nextBroadcast(broadcast: Broadcast, delta: Int): Broadcast {
         val broadcasts = Broadcast.entries.filter { b -> columns.any { it.broadcast == b } }
+        if (broadcasts.isEmpty()) return broadcast
         return broadcasts.getOrNull(Math.floorMod(broadcasts.indexOf(broadcast) + delta, broadcasts.size)) ?: broadcast
     }
 
@@ -386,11 +393,11 @@ class LiveActivity : PlayerActivity() {
 
     /** [broadcast]の放送中の番組の一覧。左右キーで放送波を替える。録画中の放送局は、チューナーの空きが無くても選局できる */
     private fun showPrograms(broadcast: Broadcast = currentBroadcast()) {
-        val side = if (nextBroadcast(broadcast, 1) == broadcast) null else "放送切換" to { delta: Int -> showPrograms(nextBroadcast(broadcast, delta)) }
+        val side = if (nextBroadcast(broadcast, 1) == broadcast) null else { delta: Int -> showPrograms(nextBroadcast(broadcast, delta)) }
         showStations("${broadcast.title}放送中の番組", side) { it.broadcast == broadcast }
     }
 
-    private fun showStations(title: String, side: Pair<String, (Int) -> Unit>? = null, filter: (Column) -> Boolean) {
+    private fun showStations(title: String, side: ((Int) -> Unit)? = null, filter: (Column) -> Boolean) {
         val now = System.currentTimeMillis()
         val stations = columns.filter { it.isSelectable(now) && filter(it) }
         if (stations.isEmpty()) return
@@ -413,7 +420,8 @@ class LiveActivity : PlayerActivity() {
             widthDp = LIST_NAME_DP + LIST_PROGRAM_DP + 60,
             loop = true,
             itemGravity = Gravity.START,
-            side = side
+            side = side,
+            paging = true
         )
     }
 

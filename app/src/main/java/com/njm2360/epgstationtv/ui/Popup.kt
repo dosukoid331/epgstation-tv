@@ -43,8 +43,8 @@ private fun View.setDimmed(dimmed: Boolean, bottomInset: Int) {
     }.start()
 }
 
-/** [keys]は表示中のキーガイドに出す。[heightDp]を指定した場合は[body]を[heightDp]まで広げる */
-private fun Context.popup(title: CharSequence?, body: View, widthDp: Int, keys: KeyEntries, heightDp: Int? = null): Dialog {
+/** [keys]は表示中のキーガイドに出す。[heightDp]を指定した場合は[body]を[heightDp]まで広げる。[titleCentered]はタイトルを中央にそろえる */
+private fun Context.popup(title: CharSequence?, body: View, widthDp: Int, keys: KeyEntries, heightDp: Int? = null, titleCentered: Boolean = false): Dialog {
     val panel = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = frameBackground(4, 2)
@@ -54,6 +54,7 @@ private fun Context.popup(title: CharSequence?, body: View, widthDp: Int, keys: 
                 label(18f, Color.WHITE).apply {
                     text = title
                     maxLines = 2
+                    if (titleCentered) gravity = Gravity.CENTER_HORIZONTAL
                     background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF6A6E73.toInt(), BAND_COLOR))
                     setPadding(dp(16), dp(8), dp(16), dp(8))
                 },
@@ -116,21 +117,44 @@ private fun Context.popup(title: CharSequence?, body: View, widthDp: Int, keys: 
 /** [select]は項目選択に使う十字キー。nullは項目が1つ */
 private fun popupKeys(select: Key?): KeyEntries = listOfNotNull(select?.let { it to "項目選択" }, Key.OK to "決定", Key.BACK to "戻る")
 
-/** 端の項目で上下キーを押した場合に、反対側の端の項目へフォーカスを移す */
-private fun LinearLayout.setLoop() {
-    val items = children.filter { it.isFocusable }.toList()
-    if (items.size < 2) return
+/**
+ * 縦並びの項目のキー。Viewのキーリスナーは1つだけなので、まとめて設定する。
+ * [loop]は端の項目の上下キーで反対側の端へ移る。[paging]は早戻し・早送りキーで1画面分移り、端の項目で止まる。[side]は左右キーで[dialog]を閉じてから-1・1を受け取る
+ */
+private fun setMenuKeys(dialog: Dialog, items: List<View>, scroll: View, loop: Boolean, paging: Boolean, side: ((Int) -> Unit)?) {
+    if (!loop && !paging && side == null) return
+    items.forEachIndexed { i, item ->
+        item.setOnKeyListener { _, keyCode, event ->
+            val target = when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> if (loop && i == 0) items.last() else return@setOnKeyListener false
 
-    fun link(from: View, key: Int, to: View) = from.setOnKeyListener { _, keyCode, event ->
-        if (keyCode != key) return@setOnKeyListener false
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            to.requestFocus()
-            to.playKeySound(keyCode)
+                KeyEvent.KEYCODE_DPAD_DOWN -> if (loop && i == items.lastIndex) items.first() else return@setOnKeyListener false
+
+                KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                    if (!paging) return@setOnKeyListener false
+                    val page = (scroll.height / (item.height + item.context.dp(3)).coerceAtLeast(1)).coerceAtLeast(1)
+                    items[(i + if (keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) -page else page).coerceIn(items.indices)]
+                }
+
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (side == null) return@setOnKeyListener false
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                        item.playKeySound(keyCode)
+                        dialog.dismiss()
+                        side(if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1)
+                    }
+                    return@setOnKeyListener true
+                }
+
+                else -> return@setOnKeyListener false
+            }
+            if (event.action == KeyEvent.ACTION_DOWN && target != item) {
+                target.requestFocus()
+                target.playKeySound(keyCode)
+            }
+            true
         }
-        true
     }
-    link(items.first(), KeyEvent.KEYCODE_DPAD_UP, items.last())
-    link(items.last(), KeyEvent.KEYCODE_DPAD_DOWN, items.first())
 }
 
 /** 左右キーで[onSide]に-1・1と、長押しのリピートかを渡す。[onSide]は値が変わったかを返し、変わった場合だけ操作音を鳴らす。左右キーではフォーカスを動かさない */
@@ -194,10 +218,13 @@ private fun Context.noteLabel(text: CharSequence) = label(14f).apply {
     setPadding(dp(4), dp(6), dp(4), 0)
 }
 
+// 縦並びのメニューが画面の高さを超える場合に、上下に残す余白の合計
+private const val MENU_MARGIN_DP = 120
+
 // 横並びの確認で、項目の上に出す内容の高さの上限。続きがあると分かるよう、行の途中で切れる値にする
 private const val MAX_CONTENT_DP = 296
 
-/** サブメニューと確認。[adjust]は項目の先頭に置き、最初のカーソルにする。[content]は項目の上に出す。[horizontal]は確認用の横並び。動作がnullの項目は選べない。横並びで[content]が長い場合は、[content]だけを上下キーでスクロールする。[loop]は縦並びの端で上下キーを押した場合に反対側の端へ移る。[itemGravity]は項目の文字の位置。縦並びでは[gapAfter]の位置の項目の下を広げ、続く項目と分ける。[note]は項目の下に出す補足。[side]は縦並びで左右キーを押した場合に閉じて-1・1を渡す動作と、その操作の名前 */
+/** サブメニューと確認。[adjust]は項目の先頭に置き、最初のカーソルにする。[content]は項目の上に出す。[horizontal]は確認用の横並び。動作がnullの項目は選べない。横並びで[content]が長い場合は、[content]だけを上下キーでスクロールする。[loop]は縦並びの端で上下キーを押した場合に反対側の端へ移る。[itemGravity]は項目の文字の位置。縦並びでは[gapAfter]の位置の項目の下を広げ、続く項目と分ける。[note]は項目の下に出す補足。[side]は縦並びで左右キーを押した場合に閉じて-1・1を渡す動作。[side]がある場合はタイトルの両側に◀▶を付け、中央にそろえる。[paging]は縦並びで早戻し・早送りキーで1画面分カーソルを移す */
 fun Context.showMenu(
     title: String?,
     items: List<Pair<CharSequence, (() -> Unit)?>>,
@@ -217,7 +244,8 @@ fun Context.showMenu(
     loop: Boolean = false,
     itemGravity: Int = Gravity.CENTER,
     gapAfter: Int = -1,
-    side: Pair<String, (Int) -> Unit>? = null
+    side: ((Int) -> Unit)? = null,
+    paging: Boolean = false
 ) {
     val list = LinearLayout(this).apply {
         orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
@@ -252,9 +280,9 @@ fun Context.showMenu(
     }
     val keys = popupKeys(select).toMutableList()
     if (contentScroll != null) keys.add(0, Key.UP_DOWN to "スクロール")
-    side?.let { keys.add(1, Key.LEFT_RIGHT to it.first) }
     // 項目が画面の高さに収まらない場合は、カーソルに合わせてスクロールする
-    val dialog = popup(title, SoundScrollView(this).apply { addView(body) }, widthDp, keys)
+    val scroll = SoundScrollView(this, resources.displayMetrics.heightPixels - dp(MENU_MARGIN_DP)).apply { addView(body) }
+    val dialog = popup(if (side != null && title != null) "◀　$title　▶" else title, scroll, widthDp, keys, titleCentered = side != null)
     val adjustView = adjust?.let { adjustView(it) }?.apply { setOnClickListener { dialog.dismiss() } }
     adjustView?.let { list.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(3) }) }
     val views = items.map { (text, action) ->
@@ -274,15 +302,6 @@ fun Context.showMenu(
                 setOnClickListener {
                     dialog.dismiss()
                     action()
-                }
-                if (side != null && !horizontal) {
-                    setOnSideKey { delta, repeat ->
-                        if (!repeat) {
-                            dialog.dismiss()
-                            side.second(delta)
-                        }
-                        !repeat
-                    }
                 }
             }
             if (contentScroll != null) {
@@ -308,7 +327,7 @@ fun Context.showMenu(
             }
         )
     }
-    if (loop) list.setLoop()
+    if (!horizontal) setMenuKeys(dialog, views.filter { it.isFocusable }, scroll, loop, paging, side)
     dialog.show()
     (adjustView ?: (views.drop(focus) + views).firstOrNull { it.isFocusable })?.requestFocus()
 }
