@@ -44,7 +44,6 @@
 
 ### 制限事項
 
-- 視聴と番組表は地上波のみ（BS/CSは非対応）
 - 番組検索、キーワード予約の作成は非対応
 - デュアルモノ（1本の音声に主音声と副音声が入る方式）の切り替えは非対応
 - 未視聴のマークと続きの位置は端末本体に保存（他の端末とは共有されません）
@@ -77,7 +76,7 @@ EPGStationの設定 `needToReplaceEnclosingCharacters` は既定の `true` の�
 
 [Releases](../../releases)からAPKをダウンロードします。
 
-PCには[Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools)のadbを入れておきます。
+PCには[Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools)のadbをインストールします。
 
 Fire TVでは、開発者オプションでADBデバッグを有効にします。開発者オプションが表示されていない場合は、「設定 → マイFire TV → バージョン情報」でデバイス名を7回押すと表示されます。IPアドレスは「設定 → マイFire TV → バージョン情報 → ネットワーク」で確認してください。
 
@@ -109,7 +108,7 @@ adb install epgstation-tv-<バージョン>.apk
 
 | 項目 | 内容 |
 | --- | --- |
-| 更新の通知 | 「入」の場合、起動時にGitHubのReleasesで新しいバージョンを確認して知らせます |
+| 更新の通知 | 「入」の場合、起動時にGitHubのReleasesで新しいバージョンを確認して通知します |
 | 時計表示 | 「入」の場合、録画の再生中とテレビの視聴中に、画面の左下に時刻を表示します |
 | 郵便番号 | データ放送の天気など、地域の情報に使います |
 | 接続設定 → サーバーURL | EPGStationのURLを `http://192.168.1.10:8888` や `https://epgstation.example.com` の形式で入力します |

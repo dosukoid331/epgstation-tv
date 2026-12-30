@@ -199,14 +199,17 @@ class RecordedListActivity : AppCompatActivity() {
 
     /**
      * EPGStationは録画が途中で止まっても番組の開始・終了時刻を変えないので、番組の長さとファイルの大きさから求めたビットレートで判断する。
-     * 放送のTSのビットレートは番組による差が小さいので、一覧の中央値の半分に満たない番組とする。大きさが0の番組は、録画の終了直後でEPGStationがまだ大きさを記録していない
+     * 放送のTSのビットレートは同じ放送波の番組の間では差が小さいので、放送波ごとの中央値の半分に満たない番組とする。
+     * 大きさが0の番組は、録画の終了直後でEPGStationがまだ大きさを記録していない
      */
-    private fun findPartial(recorded: List<Recorded>): Set<Int> {
-        val rates = recorded.filter { !it.isRecording && it.videoSize > 0 && it.endAt > it.startAt }
-            .associate { it.id to it.videoSize / (it.endAt - it.startAt) }
-        val median = rates.values.sorted().getOrNull(rates.size / 2) ?: return emptySet()
-        return rates.filterValues { it < median / 2 }.keys
-    }
+    private fun findPartial(recorded: List<Recorded>): Set<Int> = recorded
+        .filter { !it.isRecording && it.videoSize > 0 && it.endAt > it.startAt }
+        .groupBy { channels[it.channelId]?.broadcast }.values
+        .flatMap { list ->
+            val rates = list.associate { it.id to it.videoSize / (it.endAt - it.startAt) }
+            val median = rates.values.sorted()[rates.size / 2]
+            rates.filterValues { it < median / 2 }.keys
+        }.toSet()
 
     /** 最終回を録画し、予約が残っていない毎週予約のうち、まだ知らせていないものと、最終回の録画。workerで呼ぶ */
     private fun findEndedSeries(recorded: List<Recorded>, rules: Collection<Rule>): Pair<Rule, Recorded>? {
@@ -662,7 +665,7 @@ class RecordedListActivity : AppCompatActivity() {
         }
     }
 
-    private fun channelText(r: Recorded) = "${channels[r.channelId]?.broadcast?.label ?: "地上D"} ${channels[r.channelId]?.number.orEmpty()}"
+    private fun channelText(r: Recorded) = channels[r.channelId]?.label.orEmpty()
 
     companion object {
         private const val TAG = "RecordedList"

@@ -40,7 +40,7 @@ class EpgActivity : AppCompatActivity() {
     private val showAll get() = prefs.getBoolean(KEY_ALL, false)
 
     /** 表示する放送波 */
-    private val broadcast get() = Broadcast.of(prefs.getString(KEY_BROADCAST, null))
+    private val broadcast get() = Broadcast.of(prefs.getString(KEY_BROADCAST, null)) ?: Broadcast.GR
 
     private var columns = emptyList<Column>()
     private var rangeStart = 0L

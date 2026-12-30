@@ -7,7 +7,7 @@ import com.njm2360.epgstationtv.ui.*
 /** 録画一覧と再生画面に共通の番組内容 */
 fun Context.showRecordedDescription(r: Recorded, channel: Channel?) {
     val header = listOf(
-        "${channel?.broadcast?.label ?: "地上D"} ${channel?.let { "${it.number} ${it.name}" }.orEmpty()}",
+        channel?.let { "${it.label} ${it.name}" }.orEmpty(),
         formatDate(r.startAt, "yyyy/M/d(E)"),
         "録画開始${formatTime(r.startAt)}",
         "録画時間${formatLength(r)}"

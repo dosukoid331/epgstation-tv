@@ -113,13 +113,13 @@ object Api {
         return (0 until modes.length()).firstOrNull { modes.getJSONObject(it).getBoolean("isUnconverted") } ?: throw IOException("no unconverted live stream")
     }
 
-    /** キーは放送局ID */
+    /** キーは放送局ID。扱わない放送波（[Broadcast]）の放送局は含めない */
     fun channels(): Map<Long, Channel> {
         val array = JSONArray(get("/channels"))
-        return (0 until array.length()).associate {
-            val c = array.getJSONObject(it)
-            c.getLong("id") to Channel(c.getString("halfWidthName"), channelNumber(c), c.optInt("type") == 1, Broadcast.of(c.optString("channelType")))
-        }
+        return (0 until array.length()).map { array.getJSONObject(it) }.mapNotNull { c ->
+            val broadcast = Broadcast.of(c.getString("channelType")) ?: return@mapNotNull null
+            c.getLong("id") to Channel(c.getString("halfWidthName"), channelNumber(c), c.optInt("type") == 1, broadcast)
+        }.toMap()
     }
 
     /** 録画中の番組を含む。/recordedは録画中の番組を返さない。2つの取得の間に録画が終わった番組は両方に入るので、後に取得した/recordedの方を使う */
@@ -162,39 +162,36 @@ object Api {
         change("PUT", "/recorded/$id/${if (protect) "protect" else "unprotect"}")
     }
 
-    /** [broadcast]の番組表。[all]がfalseの場合は地上波で1局1列（[Column.isMain]）。BS/CSは全サービスを列にする。3桁番号順。EPGStationは番組の無いサービスを返さない */
-    fun schedules(startAt: Long, endAt: Long, all: Boolean, broadcast: Broadcast = Broadcast.GR): List<Column> {
-        val flags = Broadcast.entries.joinToString("&") { "${it.name}=${it == broadcast}" }
+    /** [broadcast]の番組表。nullは全放送波。[all]がfalseの場合は1局1列（[Column.isMain]）。放送波順・3桁番号順。EPGStationは番組の無いサービスを返さない */
+    fun schedules(startAt: Long, endAt: Long, all: Boolean, broadcast: Broadcast?): List<Column> {
+        val flags = Broadcast.entries.joinToString("&") { "${it.name}=${broadcast == null || it == broadcast}" }
         val array = JSONArray(get("/schedules?startAt=$startAt&endAt=$endAt&isHalfWidth=true&$flags&SKY=false"))
+        // /schedulesのchannelにはトランスポンダが無い
+        val channels = JSONArray(get("/channels"))
+        val transponders = (0 until channels.length()).associate { channels.getJSONObject(it).let { c -> c.getLong("id") to c.getString("channel") } }
         val tv = (0 until array.length()).map { array.getJSONObject(it) }
-            .filter {
-                val c = it.getJSONObject("channel")
-                c.optInt("type") == 1 && Broadcast.of(c.optString("channelType")) == broadcast
-            }
-        // サブチャンネルを束ねるのは地上波だけ。BS/CSの同じネットワークには別の放送局が並ぶ
-        val main = if (broadcast == Broadcast.GR) {
-            tv.groupBy { it.getJSONObject("channel").getInt("networkId") }.values
-                .map { schedules -> schedules.minBy { it.getJSONObject("channel").getInt("serviceId") } }
-        } else {
-            tv
-        }
-        return (if (all) tv else main).map { s ->
+            .filter { it.getJSONObject("channel").optInt("type") == 1 }
+        val main = tv.groupBy {
+            val c = it.getJSONObject("channel")
+            if (Broadcast.of(c.getString("channelType")) == Broadcast.CS) c.getLong("id").toString() else transponders[c.getLong("id")]
+        }.values.map { schedules -> schedules.minBy { it.getJSONObject("channel").getInt("serviceId") } }
+        return (if (all) tv else main).mapNotNull { s ->
             val channel = s.getJSONObject("channel")
             val programs = s.getJSONArray("programs")
             Column(
                 channelId = channel.getLong("id"),
-                networkId = channel.getInt("networkId"),
+                transponder = transponders[channel.getLong("id")] ?: return@mapNotNull null,
+                broadcast = Broadcast.of(channel.getString("channelType")) ?: return@mapNotNull null,
                 name = channel.getString("name"),
                 number = channelNumber(channel),
                 isMain = s in main,
-                programs = (0 until programs.length()).map { parseProgram(programs.getJSONObject(it)) }.sortedBy { it.startAt },
-                broadcast = broadcast
+                programs = (0 until programs.length()).map { parseProgram(programs.getJSONObject(it)) }.sortedBy { it.startAt }
             )
-        }.sortedWith(compareBy({ it.number.toIntOrNull() ?: Int.MAX_VALUE }, { it.number }, { it.name }))
+        }.sortedWith(compareBy({ it.broadcast }, { it.number }))
     }
 
     // 地上波の3桁番号 = リモコンキー番号×10 + サービスIDの下位3ビット + 1（ARIB TR-B14）。BS/CSはサービスIDがそのまま3桁番号
-    private fun channelNumber(channel: JSONObject) = if (Broadcast.of(channel.optString("channelType")) == Broadcast.GR) {
+    private fun channelNumber(channel: JSONObject) = if (channel.getString("channelType") == Broadcast.GR.name) {
         "%03d".format(channel.optInt("remoteControlKeyId") * 10 + (channel.getInt("serviceId") and 7) + 1)
     } else {
         "%03d".format(channel.getInt("serviceId"))

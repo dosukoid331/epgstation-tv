@@ -200,12 +200,12 @@ class LiveActivity : PlayerActivity() {
         "${b.title}選局" to if (columns.any { it.broadcast == b }) ({ showStations("${b.title}選局") { it.broadcast == b } }) else null
     } + listOf(
         "3桁入力選局" to if (columns.isEmpty()) null else ::showNumberInput,
-        // サブチャンネルの束ねは地上波だけ
-        "サブチャンネル選局" to columns.firstOrNull { it.channelId == channelId && it.broadcast == Broadcast.GR }?.let { { showSubchannels(it.networkId) } }
+        // CSのトランスポンダには別の局が並ぶ（Column.isMain）
+        "サブチャンネル選局" to columns.firstOrNull { it.channelId == channelId && it.broadcast != Broadcast.CS }?.let { { showSubchannels(it.transponder) } }
     )
 
     /** 視聴中の局のチャンネルの一覧。サブチャンネルが番組を放送していない場合も、1項目の一覧を出す */
-    private fun showSubchannels(networkId: Int) = showStations("サブチャンネル選局") { it.networkId == networkId }
+    private fun showSubchannels(transponder: String) = showStations("サブチャンネル選局") { it.transponder == transponder }
 
     /** 番組を放送していないサブチャンネルも選べる */
     private fun showNumberInput() = showInput("3桁入力選局", "", InputType.TYPE_CLASS_NUMBER) { number ->
@@ -353,16 +353,7 @@ class LiveActivity : PlayerActivity() {
     private fun loadSchedule() = scheduleWorker.execute {
         try {
             val now = System.currentTimeMillis()
-            // 放送波の切り替えに備えて全放送波分を持つ。1つの放送波が取れなくても残りで選局できるようにする
-            val newColumns = Broadcast.entries.flatMap { b ->
-                try {
-                    Api.schedules(now, now + SCHEDULE_SPAN_MS, all = true, broadcast = b)
-                } catch (e: Exception) {
-                    if (Thread.currentThread().isInterrupted) throw e
-                    scheduleWorker.logWarning("schedule $b", e)
-                    emptyList()
-                }
-            }
+            val newColumns = Api.schedules(now, now + SCHEDULE_SPAN_MS, all = true, broadcast = null)
             val newReserves = Api.reserves()
             val newRules = Api.rules()
             scheduleWorker.post {
@@ -457,9 +448,9 @@ class LiveActivity : PlayerActivity() {
             val station = columns.firstOrNull { it.channelId == r.channelId }?.name.orEmpty()
             lines += TextUtils.concat("${formatTime(r.startAt)} $station ", programName(r.name))
         }
-        // EPGStationのAPIではチューナーの空きが分からない。視聴中の局を録画する場合だけ、チューナーを共用するので放送局が切り替わらない
-        val current = columns.firstOrNull { it.channelId == channelId }
-        val shared = columns.filter { it.broadcast == current?.broadcast && it.networkId == current?.networkId }.map { it.channelId }
+        // EPGStationのAPIではチューナーの空きが分からない。視聴中のトランスポンダの局を録画する場合だけ、チューナーを共用するので放送局が切り替わらない
+        val transponder = columns.firstOrNull { it.channelId == channelId }?.transponder
+        val shared = columns.filter { it.transponder == transponder }.map { it.channelId }
         if (reserveControl.reserves.none { it.channelId in shared && it.isRecordingAt(starting.first().startAt) }) {
             lines += "チューナーが足りない場合は録画する放送局に切り替わります"
         }
