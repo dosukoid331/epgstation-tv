@@ -167,7 +167,10 @@ object Api {
         val flags = Broadcast.entries.joinToString("&") { "${it.name}=${it == broadcast}" }
         val array = JSONArray(get("/schedules?startAt=$startAt&endAt=$endAt&isHalfWidth=true&$flags&SKY=false"))
         val tv = (0 until array.length()).map { array.getJSONObject(it) }
-            .filter { val c = it.getJSONObject("channel"); c.optInt("type") == 1 && Broadcast.of(c.optString("channelType")) == broadcast }
+            .filter {
+                val c = it.getJSONObject("channel")
+                c.optInt("type") == 1 && Broadcast.of(c.optString("channelType")) == broadcast
+            }
         // サブチャンネルを束ねるのは地上波だけ。BS/CSの同じネットワークには別の放送局が並ぶ
         val main = if (broadcast == Broadcast.GR) {
             tv.groupBy { it.getJSONObject("channel").getInt("networkId") }.values
