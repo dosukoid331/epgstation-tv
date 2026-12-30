@@ -197,7 +197,7 @@ private fun Context.noteLabel(text: CharSequence) = label(14f).apply {
 // 横並びの確認で、項目の上に出す内容の高さの上限。続きがあると分かるよう、行の途中で切れる値にする
 private const val MAX_CONTENT_DP = 296
 
-/** サブメニューと確認。[adjust]は項目の先頭に置き、最初のカーソルにする。[content]は項目の上に出す。[horizontal]は確認用の横並び。動作がnullの項目は選べない。横並びで[content]が長い場合は、[content]だけを上下キーでスクロールする。[loop]は縦並びの端で上下キーを押した場合に反対側の端へ移る。[itemGravity]は項目の文字の位置。縦並びでは[gapAfter]の位置の項目の下を広げ、続く項目と分ける。[note]は項目の下に出す補足 */
+/** サブメニューと確認。[adjust]は項目の先頭に置き、最初のカーソルにする。[content]は項目の上に出す。[horizontal]は確認用の横並び。動作がnullの項目は選べない。横並びで[content]が長い場合は、[content]だけを上下キーでスクロールする。[loop]は縦並びの端で上下キーを押した場合に反対側の端へ移る。[itemGravity]は項目の文字の位置。縦並びでは[gapAfter]の位置の項目の下を広げ、続く項目と分ける。[note]は項目の下に出す補足。[side]は縦並びで左右キーを押した場合に閉じて-1・1を渡す動作と、その操作の名前 */
 fun Context.showMenu(
     title: String?,
     items: List<Pair<CharSequence, (() -> Unit)?>>,
@@ -216,7 +216,8 @@ fun Context.showMenu(
     adjust: AdjustRow? = null,
     loop: Boolean = false,
     itemGravity: Int = Gravity.CENTER,
-    gapAfter: Int = -1
+    gapAfter: Int = -1,
+    side: Pair<String, (Int) -> Unit>? = null
 ) {
     val list = LinearLayout(this).apply {
         orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
@@ -251,6 +252,7 @@ fun Context.showMenu(
     }
     val keys = popupKeys(select).toMutableList()
     if (contentScroll != null) keys.add(0, Key.UP_DOWN to "スクロール")
+    side?.let { keys.add(1, Key.LEFT_RIGHT to it.first) }
     // 項目が画面の高さに収まらない場合は、カーソルに合わせてスクロールする
     val dialog = popup(title, SoundScrollView(this).apply { addView(body) }, widthDp, keys)
     val adjustView = adjust?.let { adjustView(it) }?.apply { setOnClickListener { dialog.dismiss() } }
@@ -272,6 +274,15 @@ fun Context.showMenu(
                 setOnClickListener {
                     dialog.dismiss()
                     action()
+                }
+                if (side != null && !horizontal) {
+                    setOnSideKey { delta, repeat ->
+                        if (!repeat) {
+                            dialog.dismiss()
+                            side.second(delta)
+                        }
+                        !repeat
+                    }
                 }
             }
             if (contentScroll != null) {

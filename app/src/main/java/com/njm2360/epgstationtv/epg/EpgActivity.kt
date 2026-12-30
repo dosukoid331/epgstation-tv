@@ -39,8 +39,11 @@ class EpgActivity : AppCompatActivity() {
     /** 表示対象。trueは「すべて」で、同じ局のサブチャンネルも並べる */
     private val showAll get() = prefs.getBoolean(KEY_ALL, false)
 
-    /** 表示する放送波 */
-    private val broadcast get() = Broadcast.of(prefs.getString(KEY_BROADCAST, null)) ?: Broadcast.GR
+    /** 表示する放送波。番組表を取得できた放送波だけを保存し、次に開いた時に使う */
+    private var broadcast = Broadcast.GR
+
+    /** チャンネルのある放送波。取得するまでは空 */
+    private var broadcasts = emptySet<Broadcast>()
 
     private var columns = emptyList<Column>()
     private var rangeStart = 0L
@@ -67,6 +70,7 @@ class EpgActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        broadcast = Broadcast.of(prefs.getString(KEY_BROADCAST, null)) ?: Broadcast.GR
         buildViews()
         loadSchedule()
     }
@@ -113,20 +117,27 @@ class EpgActivity : AppCompatActivity() {
         render()
     }
 
+    /** 読み込み中に放送波が替わった場合は、結果を捨てる */
     private fun loadSchedule() {
         // EPGStationは終了した番組を返さないので、時間帯は現在時刻の正時から始める
         val start = floorHour(System.currentTimeMillis())
+        val b = broadcast
         worker.execute {
             try {
                 // EPGStationは番組情報を持つ範囲だけを返す
-                val newColumns = Api.schedules(start, start + 9 * DAY, showAll, broadcast)
+                if (broadcasts.isEmpty()) {
+                    val channels = Api.channels().values.filter { it.isTv }.map { it.broadcast }.toSet()
+                    worker.post { broadcasts = channels }
+                }
+                val newColumns = Api.schedules(start, start + 9 * DAY, showAll, b)
                 if (newColumns.isEmpty()) throw IOException("no channels")
                 val newReserves = Api.reserves()
                 val newRules = Api.rules()
                 val available = Api.storageAvailableOrNull()
                 worker.post {
+                    if (b != broadcast) return@post
+                    prefs.edit().putString(KEY_BROADCAST, b.name).apply()
                     remainingText.showRemaining(available)
-                    grid.channel = null
                     columns = newColumns
                     rangeStart = start
                     rangeEnd = newColumns.maxOf { it.programs.lastOrNull()?.endAt ?: start }
@@ -144,7 +155,7 @@ class EpgActivity : AppCompatActivity() {
                 loadLogos(newColumns)
             } catch (e: Exception) {
                 worker.logError("load", e)
-                worker.post { infoText.text = "番組表を取得できません" }
+                worker.post { if (b == broadcast) infoText.text = "番組表を取得できません" }
             }
         }
     }
@@ -177,8 +188,19 @@ class EpgActivity : AppCompatActivity() {
         val event = longPressMenu.translate(keyEvent) ?: return true
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         if (event.keyCode == KeyEvent.KEYCODE_BACK && event.repeatCount == 0) playKeySound(event.keyCode)
-        if (columns.isEmpty()) return super.dispatchKeyEvent(event)
         if (!repeatThrottle.accept(event)) return true
+        // テレビのリモコンの放送切換キー
+        Broadcast.ofKey(event.keyCode)?.let {
+            if (it in broadcasts) setBroadcast(it)
+            return true
+        }
+        // 読み込み中と取得の失敗では、放送波の切り替えだけを受け付ける。取得に失敗した放送波からも移れるようにする
+        if (columns.isEmpty()) {
+            if (event.keyCode != KeyEvent.KEYCODE_MENU) return super.dispatchKeyEvent(event)
+            playKeySound(event.keyCode)
+            showSubmenu()
+            return true
+        }
         val single = grid.channel != null
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> moveByKey(event) { moveVertical(-1) }
@@ -308,23 +330,31 @@ class EpgActivity : AppCompatActivity() {
         return EpgGridView.firstEndingAfter(programs, time).coerceAtMost(programs.size - 1).coerceAtLeast(0)
     }
 
-    /** 1局表示は列が日付で、左右キーで日を送るので、日付を移す項目を出さない */
+    /** 先頭にチャンネルのあるほかの放送波の番組表を並べる。1局表示は列が日付で、左右キーで日を送るので、日付を移す項目を出さない */
     private fun showSubmenu() {
+        val others = Broadcast.entries.filter { it != broadcast && it in broadcasts }.map { b -> "${b.label}番組表" to { setBroadcast(b) } }
         showMenu(
             "サブメニュー",
-            if (grid.channel != null) {
-                listOf("表示日数切換" to { showDayCounts() })
+            others + if (columns.isEmpty()) {
+                emptyList()
+            } else if (grid.channel != null) {
+                // 早戻し・早送りキーの無いリモコンでも局を移れるようにする
+                listOf(
+                    "前の局" to { moveChannel(-1) },
+                    "次の局" to { moveChannel(1) },
+                    "表示日数切換" to { showDayCounts() }
+                )
             } else {
                 listOf(
                     "前日" to { moveView(grid.viewTop - DAY) },
                     "翌日" to { moveView(grid.viewTop + DAY) },
                     "日付選択" to { showDates() },
                     "チャンネル別表示" to { showChannel() },
-                    "放送種別" to { showBroadcasts() },
                     "表示対象" to { showContents() },
                     "表示チャンネル数" to { showChannelCounts() }
                 )
-            }
+            },
+            gapAfter = others.size - 1
         )
     }
 
@@ -370,20 +400,24 @@ class EpgActivity : AppCompatActivity() {
         moveView(grid.viewTop)
     }
 
-    private fun showBroadcasts() {
-        showMenu(
-            "放送種別",
-            Broadcast.entries.map { b ->
-                "${b.title}番組表" to {
-                    if (b != broadcast) {
-                        prefs.edit().putString(KEY_BROADCAST, b.name).apply()
-                        showTitle()
-                        loadSchedule()
-                    }
-                }
-            },
-            focus = Broadcast.entries.indexOf(broadcast)
-        )
+    /** 読み込みが終わるまでは、開いた直後と同じく番組表を消して「読み込み中」を出す */
+    private fun setBroadcast(b: Broadcast) {
+        if (b == broadcast) return
+        broadcast = b
+        columns = emptyList()
+        // 1局表示からは全局の表示に戻す
+        if (grid.channel != null) {
+            grid.channel = null
+            grid.mode = allMode
+        }
+        grid.columns = emptyList()
+        grid.update()
+        dayTabs.visibility = View.INVISIBLE
+        periodText.text = ""
+        infoText.text = "読み込み中"
+        keys.keys = keyEntries()
+        showTitle()
+        loadSchedule()
     }
 
     private fun showContents() {
@@ -455,7 +489,7 @@ class EpgActivity : AppCompatActivity() {
         val info = LinearLayout(this).apply {
             background = rounded(Color.WHITE, 0, ROW_LINE_COLOR)
             // 高さ固定。文字を変えるたびに画面全体を再レイアウトさせないため
-            addView(periodText, LinearLayout.LayoutParams(dp(170), dp(INFO_HEIGHT_DP)))
+            addView(periodText, LinearLayout.LayoutParams(dp(PERIOD_WIDTH_DP), dp(INFO_HEIGHT_DP)))
             addView(infoText, LinearLayout.LayoutParams(0, dp(INFO_HEIGHT_DP), 1f))
         }
         grid = EpgGridView(this)
@@ -473,7 +507,7 @@ class EpgActivity : AppCompatActivity() {
             LinearLayout(this).apply {
                 gravity = Gravity.BOTTOM
                 addView(titleText)
-                addView(dayTabs, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(32) })
+                addView(dayTabs)
             },
             remainingText
         )
@@ -506,11 +540,15 @@ class EpgActivity : AppCompatActivity() {
         if (shown) setPadding(dp(12), dp(7), dp(12), dp(5)) else setPadding(dp(4), dp(3), dp(4), dp(3))
     }
 
-    /** 1局表示では局のロゴ・番号・名前を並べる */
+    /** 1局表示では局のロゴ・番号・名前を並べる。全局の表示では、日付のタブの左端を情報欄の番組名の左端にそろえる */
     private fun showTitle() {
         val column = grid.channel?.let { columns[it] }
+        titleText.layoutParams = (titleText.layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)).apply {
+            width = if (column == null) dp(PERIOD_WIDTH_DP) else WRAP_CONTENT
+            rightMargin = if (column == null) 0 else dp(32)
+        }
         titleText.text = if (column == null) {
-            "${broadcast.title}番組表"
+            "${broadcast.label}番組表"
         } else {
             SpannableStringBuilder("チャンネル別表示　").apply {
                 grid.logos[column.channelId]?.let { logo ->
@@ -581,6 +619,9 @@ class EpgActivity : AppCompatActivity() {
         // 1行分あれば足りる。全文だとキー操作のたびのレイアウトが重い
         private const val INFO_DESCRIPTION_CHARS = 60
         private const val INFO_HEIGHT_DP = 50
+
+        /** 情報欄の日時の幅 */
+        private const val PERIOD_WIDTH_DP = 170
 
         /** 番組の日時の欄と、表示中でない日のタブ */
         private const val DATE_BACKGROUND_COLOR = 0xFFDCDFE2.toInt()

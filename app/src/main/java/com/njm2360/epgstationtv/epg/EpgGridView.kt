@@ -207,6 +207,12 @@ class EpgGridView(context: Context) : FrameLayout(context) {
 
     /** 表示範囲が変わった場合は番組表を描き直す。カーソルは1時間・1列・1ページの送りまでは前の位置から動かし、日付の移動と表示の切り替えではすぐに移す */
     fun update() {
+        // 読み込み中は番組表を消す
+        if (columns.isEmpty()) {
+            cells.invalidate()
+            cursor.invalidate()
+            return
+        }
         val same = mode === shownMode && columns === shownColumns && channel == shownChannel
         val step = Math.floorMod(offset - shownOffset, columns.size.coerceAtLeast(1))
         val near = same && Math.abs(viewTop - shownTop) <= mode.hours * HOUR && (step <= 1 || step >= columns.size - 1)

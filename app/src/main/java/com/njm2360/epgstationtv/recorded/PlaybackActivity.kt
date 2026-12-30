@@ -432,7 +432,7 @@ class PlaybackActivity : PlayerActivity() {
         /** 2倍では、実機で表示されるコマが毎秒10程度に減る */
         private val SPEEDS = listOf(0.8f, NORMAL_SPEED, 1.3f, 1.6f)
 
-        /** 段ごとの倍速 */
+        /** 段階ごとの倍速 */
         private val RATES = listOf(2f, 10f, 30f, 60f, 120f)
         private const val MAX_SPEED = 8f
 

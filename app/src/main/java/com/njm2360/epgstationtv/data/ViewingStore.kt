@@ -33,6 +33,11 @@ class ViewingStore(context: Context) {
 
     fun saveLastChannel(channelId: Long) = prefs.edit().putLong("last_channel", channelId).apply()
 
+    /** [broadcast]で最後に見ていた放送局ID。無い場合は0 */
+    fun lastChannel(broadcast: Broadcast) = prefs.getLong("last_channel_${broadcast.name}", 0)
+
+    fun saveLastChannel(broadcast: Broadcast, channelId: Long) = prefs.edit().putLong("last_channel_${broadcast.name}", channelId).apply()
+
     fun captionsOn() = prefs.getBoolean("captions", false)
 
     fun saveCaptionsOn(on: Boolean) = prefs.edit().putBoolean("captions", on).apply()

@@ -135,6 +135,7 @@ class LiveActivity : PlayerActivity() {
         Log.i(TAG, "select channel=$id")
         channelId = id
         store.saveLastChannel(id)
+        columns.firstOrNull { it.channelId == id }?.let { store.saveLastChannel(it.broadcast, id) }
         playing = false
         failure = null
         closeBml()
@@ -196,9 +197,7 @@ class LiveActivity : PlayerActivity() {
     override fun submenuItems() = bmlItems() + listOf(
         "番組内容" to detailAction(),
         recordItem()
-    ) + super.submenuItems() + Broadcast.entries.map { b ->
-        "${b.title}選局" to if (columns.any { it.broadcast == b }) ({ showStations("${b.title}選局") { it.broadcast == b } }) else null
-    } + listOf(
+    ) + super.submenuItems() + listOf(
         "3桁入力選局" to if (columns.isEmpty()) null else ::showNumberInput,
         // CSのトランスポンダには別の局が並ぶ（Column.isMain）
         "サブチャンネル選局" to columns.firstOrNull { it.channelId == channelId && it.broadcast != Broadcast.CS }?.let { { showSubchannels(it.transponder) } }
@@ -207,16 +206,14 @@ class LiveActivity : PlayerActivity() {
     /** 視聴中の局のチャンネルの一覧。サブチャンネルが番組を放送していない場合も、1項目の一覧を出す */
     private fun showSubchannels(transponder: String) = showStations("サブチャンネル選局") { it.transponder == transponder }
 
-    /** 番組を放送していないサブチャンネルも選べる */
+    /** 視聴中の放送波の中で選ぶ。番組を放送していないサブチャンネルも選べる */
     private fun showNumberInput() = showInput("3桁入力選局", "", InputType.TYPE_CLASS_NUMBER) { number ->
         val input = number.trim().padStart(3, '0')
-        // 3桁番号は放送波をまたいで重なるので、視聴中の放送波を優先する
         val column = columns.firstOrNull { it.broadcast == currentBroadcast() && it.number == input }
-            ?: columns.filter { it.number == input }.singleOrNull()
         if (column == null) toast("放送局がありません") else select(column.channelId)
     }
 
-    /** 視聴中に切れた場合は、録画がチューナーを使ったかを確かめて選局し直す。選局の失敗は[reason]を表示する */
+    /** 視聴中に切れた場合は、録画がチューナーを使ったかを確認して選局し直す。選局の失敗は[reason]を表示する */
     private fun onDisconnected(reason: String) {
         if (!playing) return fail(reason)
         Log.i(TAG, "disconnected channel=$channelId")
@@ -372,10 +369,28 @@ class LiveActivity : PlayerActivity() {
         }
     }
 
-    /** 放送中の番組の一覧。視聴中の放送波だけ並べる。録画中の放送局は、チューナーの空きが無くても選局できる */
-    private fun showPrograms() = showStations("${currentBroadcast().title}の放送中の番組") { it.broadcast == currentBroadcast() }
+    /** 番組情報のある放送波で、[broadcast]から[delta]だけ前後の放送波。放送波は環状に並ぶ */
+    private fun nextBroadcast(broadcast: Broadcast, delta: Int): Broadcast {
+        val broadcasts = Broadcast.entries.filter { b -> columns.any { it.broadcast == b } }
+        return broadcasts.getOrNull(Math.floorMod(broadcasts.indexOf(broadcast) + delta, broadcasts.size)) ?: broadcast
+    }
 
-    private fun showStations(title: String, filter: (Column) -> Boolean) {
+    /** [broadcast]で最後に見ていた局を選ぶ。選べない場合は最初の局 */
+    private fun selectBroadcast(broadcast: Broadcast) {
+        if (broadcast == currentBroadcast()) return
+        val now = System.currentTimeMillis()
+        val last = store.lastChannel(broadcast)
+        val column = columns.firstOrNull { it.channelId == last && it.isSelectable(now) } ?: columns.firstOrNull { it.broadcast == broadcast && it.isMain }
+        column?.let { select(it.channelId) }
+    }
+
+    /** [broadcast]の放送中の番組の一覧。左右キーで放送波を替える。録画中の放送局は、チューナーの空きが無くても選局できる */
+    private fun showPrograms(broadcast: Broadcast = currentBroadcast()) {
+        val side = if (nextBroadcast(broadcast, 1) == broadcast) null else "放送切換" to { delta: Int -> showPrograms(nextBroadcast(broadcast, delta)) }
+        showStations("${broadcast.title}放送中の番組", side) { it.broadcast == broadcast }
+    }
+
+    private fun showStations(title: String, side: Pair<String, (Int) -> Unit>? = null, filter: (Column) -> Boolean) {
         val now = System.currentTimeMillis()
         val stations = columns.filter { it.isSelectable(now) && filter(it) }
         if (stations.isEmpty()) return
@@ -397,7 +412,8 @@ class LiveActivity : PlayerActivity() {
             focus = stations.indexOfFirst { it.channelId == channelId }.coerceAtLeast(0),
             widthDp = LIST_NAME_DP + LIST_PROGRAM_DP + 60,
             loop = true,
-            itemGravity = Gravity.START
+            itemGravity = Gravity.START,
+            side = side
         )
     }
 
@@ -529,12 +545,20 @@ class LiveActivity : PlayerActivity() {
                 return true
             }
         }
+        Broadcast.ofKey(event.keyCode)?.let {
+            selectBroadcast(it)
+            return true
+        }
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> selectNext(1)
 
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> selectNext(-1)
 
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (event.repeatCount == 0) toggleTimeBar()
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (event.repeatCount == 0) {
+                selectBroadcast(nextBroadcast(currentBroadcast(), if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1))
+            }
+
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> toggleTimeBar()
 
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (columns.isNotEmpty()) {
                 playKeySound(event.keyCode)

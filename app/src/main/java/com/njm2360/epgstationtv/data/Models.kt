@@ -1,5 +1,6 @@
 package com.njm2360.epgstationtv.data
 
+import android.view.KeyEvent
 import java.util.Calendar
 import kotlin.math.absoluteValue
 
@@ -37,15 +38,17 @@ class Program(
     val audioComponentType: Int?
 )
 
-/** 放送波。[label]はチャンネル番号の前に出す表示。SKYは扱わない */
-enum class Broadcast(val label: String, val title: String) {
-    GR("地上D", "地上デジタル"),
-    BS("BS", "BS"),
-    CS("CS", "CS");
+/** 放送波。[label]はチャンネル番号の前と番組表の名前に出す表示。[title]は放送中の番組の一覧の名前に出す表示。[keyCode]はテレビのリモコンの放送切換キー。SKYは扱わない */
+enum class Broadcast(val label: String, val title: String, val keyCode: Int) {
+    GR("地上D", "地上デジタル", KeyEvent.KEYCODE_TV_TERRESTRIAL_DIGITAL),
+    BS("BS", "BS", KeyEvent.KEYCODE_TV_SATELLITE_BS),
+    CS("CS", "CS", KeyEvent.KEYCODE_TV_SATELLITE_CS);
 
     companion object {
         /** [channelType]はEPGStationの放送種別。扱わない放送波はnull */
         fun of(channelType: String?) = entries.firstOrNull { it.name == channelType }
+
+        fun ofKey(keyCode: Int) = entries.firstOrNull { it.keyCode == keyCode }
     }
 }
 

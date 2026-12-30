@@ -14,7 +14,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** GitHubのリリース。[notes]は今の版より新しい全リリースのノート。[apkUrl]はリリースワークフローが添付したAPK */
+/** GitHubのリリース。[notes]は現在のバージョンより新しい全リリースのノート。[apkUrl]はリリースワークフローが添付したAPK */
 class Release(val version: String, val notes: String, val apkUrl: String)
 
 /** GitHubの最新リリースを確認し、APKをPackageInstallerでインストールする。通信は呼び出し元のスレッドで行う */
@@ -32,7 +32,7 @@ object Updater {
 
     private fun prefs(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    /** 今の版より新しいリリースが無い場合はnull。ローカルビルド（dev）はデバッグ鍵で署名していてリリースを上書きできないので確認しない */
+    /** 現在のバージョンより新しいリリースが無い場合はnull。ローカルビルド（dev）はデバッグ鍵で署名していてリリースを上書きできないので確認しない */
     fun newerRelease(): Release? {
         val current = versionParts(BuildConfig.VERSION_NAME) ?: return null
         val list = http.newCall(Request.Builder().url(RELEASES_URL).build()).execute().use {
