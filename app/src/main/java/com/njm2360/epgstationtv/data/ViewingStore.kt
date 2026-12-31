@@ -54,4 +54,10 @@ class ViewingStore(context: Context) {
     fun clockOn() = prefs.getBoolean("clock", false)
 
     fun saveClockOn(on: Boolean) = prefs.edit().putBoolean("clock", on).apply()
+
+    /** 録画一覧を新しい順で表示するか。既定は古い順 */
+    fun recordedNewestFirst() = prefs.getBoolean("recorded_newest_first", false)
+
+    fun saveRecordedNewestFirst(newestFirst: Boolean) =
+        prefs.edit().putBoolean("recorded_newest_first", newestFirst).apply()
 }

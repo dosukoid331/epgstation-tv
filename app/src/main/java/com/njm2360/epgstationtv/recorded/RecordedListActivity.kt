@@ -28,9 +28,12 @@ import kotlin.math.roundToInt
 /** 録画一覧とまとめ番組の枠 */
 class RecordedListActivity : AppCompatActivity() {
 
-    /** まとめ番組は同じルールの番組を古い順に持ち、最後に録画した番組の内容と位置で出す */
+    /**
+     * まとめ番組は同じルールの番組を常に古い順に持つ。
+     * [shown] は最後に録画した番組（開始時刻が最大の番組）の内容と位置で出す。
+     */
     private class Row(val programs: List<Recorded>, val isGroup: Boolean) : PagedRow {
-        val shown get() = programs.last()
+        val shown get() = programs.maxBy { it.startAt }
         override val key get() = if (isGroup) "rule:${shown.ruleId}" else "recorded:${shown.id}"
         val selectableIds get() = programs.filter { it.isDeletable }.map { it.id }
     }
@@ -102,7 +105,7 @@ class RecordedListActivity : AppCompatActivity() {
     private var channels = emptyMap<Long, Channel>()
     private var rules = emptyMap<Int, Rule>()
 
-    /** 古い順 */
+    /** 常に古い順（開始時刻の昇順）で保持する。表示時の並びは [displayPrograms] で決める */
     private var recorded = emptyList<Recorded>()
 
     /** 一部が録画されていない番組のID */
@@ -111,9 +114,12 @@ class RecordedListActivity : AppCompatActivity() {
     private var tab = 0
     private var grouped = true
 
+    /** 録画一覧を新しい順で表示するか（設定に永続化） */
+    private var newestFirst = false
+
     /** 最新録画番組のタブは常に1番組1行で並べる */
     private val isGrouped get() = grouped && tabs[tab].first != LATEST_TAB
-    private val tabPrograms get() = tabs[tab].second(recorded)
+    private val tabPrograms get() = displayPrograms(tabs[tab].second(recorded))
     private var groupRuleId: Int? = null
     private val selected = mutableSetOf<Int>()
 
@@ -138,6 +144,7 @@ class RecordedListActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = ViewingStore(this)
+        newestFirst = store.recordedNewestFirst()
         buildViews()
         onBackPressedDispatcher.addCallback(this) {
             when {
@@ -237,6 +244,16 @@ class RecordedListActivity : AppCompatActivity() {
         )
     }
 
+    /**
+     * 表示用の並び順にする。
+     * 「最新録画番組」タブはタブ側で既に新しい順になっているのでそのまま返す。
+     * それ以外は [newestFirst] に従って並べ替える。
+     */
+    private fun displayPrograms(list: List<Recorded>): List<Recorded> {
+        if (tabs[tab].first == LATEST_TAB) return list
+        return if (newestFirst) list.sortedByDescending { it.startAt } else list.sortedBy { it.startAt }
+    }
+
     /** [cursorId]の番組を含む行がある場合は、[mainCursorKey]より優先してカーソルを置く。まとめ番組の枠の番組が無くなった場合は枠を閉じる */
     private fun rebuild(mainCursorKey: String? = main.current?.key, cursorId: Int? = null) {
         val programs = tabPrograms
@@ -249,7 +266,8 @@ class RecordedListActivity : AppCompatActivity() {
                 val group = byRule[r.ruleId]
                 when {
                     group == null || group.size < 2 -> Row(listOf(r), false)
-                    group.last() === r -> Row(group, true)
+                    // 代表は開始時刻が最大の番組。グループ内は常に古い順で保持する
+                    group.maxBy { it.startAt } === r -> Row(group.sortedBy { it.startAt }, true)
                     else -> null
                 }
             }
@@ -266,7 +284,9 @@ class RecordedListActivity : AppCompatActivity() {
         render()
     }
 
-    private fun groupRows(ruleId: Int) = tabPrograms.filter { it.ruleId == ruleId }.map { Row(listOf(it), false) }
+    /** まとめ枠内も [newestFirst] に従った並びで出す */
+    private fun groupRows(ruleId: Int) =
+        tabPrograms.filter { it.ruleId == ruleId }.map { Row(listOf(it), false) }
 
     override fun dispatchKeyEvent(keyEvent: KeyEvent): Boolean {
         val event = longPressMenu.translate(keyEvent) ?: return true
@@ -319,11 +339,13 @@ class RecordedListActivity : AppCompatActivity() {
         val ruleId = row.shown.ruleId ?: return
         val rows = groupRows(ruleId)
         val saved = rows.indexOfFirst { it.shown.id == store.groupCursor(ruleId) }
-        val unwatched = rows.indexOfFirst { !store.isWatched(it.shown.id) }
+        // 表示順によらず、未視聴のうち最も古い番組、無ければ最も新しい番組に置く
+        val unwatched = rows.filter { !store.isWatched(it.shown.id) }.minByOrNull { it.shown.startAt }
+        val latest = rows.maxBy { it.shown.startAt }
         val index = when {
             saved >= 0 -> saved
-            unwatched >= 0 -> unwatched
-            else -> rows.size - 1
+            unwatched != null -> rows.indexOf(unwatched)
+            else -> rows.indexOf(latest)
         }
         group.setRows(rows, rows[index].key)
         groupRuleId = ruleId
@@ -338,7 +360,7 @@ class RecordedListActivity : AppCompatActivity() {
     }
 
     /** [series]は続けて再生する番組の並び */
-    private fun play(r: Recorded, fromStart: Boolean, series: List<Recorded> = if (groupRuleId == null) emptyList() else group.rows.map { it.shown }) {
+    private fun play(r: Recorded, fromStart: Boolean, series: List<Recorded> = if (groupRuleId == null) emptyList() else group.rows.map { it.shown }.sortedBy { it.startAt }) {
         if (r.videoFileId == null) return
         val nextIds = series.dropWhile { it.id != r.id }.drop(1).filter { it.videoFileId != null }.map { it.id }
         playing = true
@@ -374,6 +396,11 @@ class RecordedListActivity : AppCompatActivity() {
                 (if (grouped) "全番組表示へ" else "まとめ表示へ") to {
                     grouped = !grouped
                     // カーソルの番組（まとめ番組では最後に録画した番組）を含む行に置く
+                    rebuild(cursorId = r.id)
+                }.enabledIf(!selecting && groupRuleId == null && tabs[tab].first != LATEST_TAB),
+                (if (newestFirst) "古い順に並べ替え" else "新しい順に並べ替え") to {
+                    newestFirst = !newestFirst
+                    store.saveRecordedNewestFirst(newestFirst)
                     rebuild(cursorId = r.id)
                 }.enabledIf(!selecting && groupRuleId == null && tabs[tab].first != LATEST_TAB),
                 if (selecting) {
