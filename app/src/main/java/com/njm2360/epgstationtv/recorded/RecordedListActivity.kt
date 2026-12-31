@@ -266,8 +266,10 @@ class RecordedListActivity : AppCompatActivity() {
                 val group = byRule[r.ruleId]
                 when {
                     group == null || group.size < 2 -> Row(listOf(r), false)
+
                     // 代表は開始時刻が最大の番組。グループ内は常に古い順で保持する
                     group.maxBy { it.startAt } === r -> Row(group.sortedBy { it.startAt }, true)
+
                     else -> null
                 }
             }
@@ -285,8 +287,7 @@ class RecordedListActivity : AppCompatActivity() {
     }
 
     /** まとめ枠内も [newestFirst] に従った並びで出す */
-    private fun groupRows(ruleId: Int) =
-        tabPrograms.filter { it.ruleId == ruleId }.map { Row(listOf(it), false) }
+    private fun groupRows(ruleId: Int) = tabPrograms.filter { it.ruleId == ruleId }.map { Row(listOf(it), false) }
 
     override fun dispatchKeyEvent(keyEvent: KeyEvent): Boolean {
         val event = longPressMenu.translate(keyEvent) ?: return true

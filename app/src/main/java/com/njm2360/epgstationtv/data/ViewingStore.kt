@@ -58,6 +58,5 @@ class ViewingStore(context: Context) {
     /** 録画一覧を新しい順で表示するか。既定は古い順 */
     fun recordedNewestFirst() = prefs.getBoolean("recorded_newest_first", false)
 
-    fun saveRecordedNewestFirst(newestFirst: Boolean) =
-        prefs.edit().putBoolean("recorded_newest_first", newestFirst).apply()
+    fun saveRecordedNewestFirst(newestFirst: Boolean) = prefs.edit().putBoolean("recorded_newest_first", newestFirst).apply()
 }
